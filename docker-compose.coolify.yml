@@ -1,0 +1,69 @@
+# Coolify deployment for the Schatzi fork (ADR-006). Swiss hosting only.
+#
+# Deploy as ONE Coolify application (build_pack=dockercompose, compose file
+# docker-compose.coolify.yml), on the Infomaniak worker, like the other
+# self-hosted apps. The upstream docker-compose.yml stays untouched so the fork
+# keeps rebasing cleanly.
+#
+# - No registry: the image is built on the worker from this repo at the commit
+#   Coolify checks out, so nothing is pulled from a US registry and nothing
+#   floats on :latest. Pin the Coolify application to a commit or tag.
+# - No published ports: Coolify routes through its proxy. Set the public domain
+#   on the `app` service in the application's docker_compose_domains (not via
+#   SERVICE_FQDN_* env vars), container port 3000.
+# - Values come from Coolify environment variables. Secrets are injected from
+#   Infisical; see .env.coolify.example for the variable names.
+# - The app refuses to start when GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are
+#   missing (scripts/startup-check.mjs), so a missing OAuth client shows up as a
+#   crash-looping container with a reason in the log, not as a green healthcheck.
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: crawlseo:0.1.0-schatzi
+    restart: unless-stopped
+    expose:
+      - "3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-crawlseo}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD (hex only, it is embedded in a URL)}@db:5432/${POSTGRES_DB:-crawlseo}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      NEXTAUTH_URL: ${NEXTAUTH_URL}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
+      AUTH_TRUST_HOST: "true"
+      DISABLE_REGISTRATION: ${DISABLE_REGISTRATION:-true}
+
+  db:
+    image: postgres:16.16-alpine3.25
+    restart: unless-stopped
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-crawlseo}
+      POSTGRES_USER: ${POSTGRES_USER:-crawlseo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-crawlseo}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  db_data:
