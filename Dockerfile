@@ -1,4 +1,4 @@
-FROM node:20-alpine AS base
+FROM node:22.24.0-alpine3.25 AS base
 
 FROM base AS deps
 WORKDIR /app
@@ -23,6 +23,7 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/scripts/startup-check.mjs ./scripts/startup-check.mjs
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 # The Prisma CLI (for `migrate deploy` at startup) gets its OWN complete
 # node_modules tree at /prisma-cli, rather than cherry-picking packages into the
@@ -43,8 +44,11 @@ USER nextjs
 EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
+# scripts/startup-check.mjs runs first and exits 1 when the Google OAuth client or
+# the auth secret is missing, so a misconfigured deploy fails loudly instead of
+# serving 500 behind a green /api/health.
 # Invoke the CLI at its real path, NOT via node_modules/.bin/prisma. In npm that
 # bin entry is a SYMLINK into prisma/build/; `COPY` dereferences it into a plain
 # file under .bin/, so the CLI then resolves its assets relative to .bin/ and dies
 # with ENOENT on prisma_schema_build_bg.wasm.
-CMD ["sh", "-c", "node /prisma-cli/node_modules/prisma/build/index.js migrate deploy --schema /app/prisma/schema.prisma && node server.js"]
+CMD ["sh", "-c", "node scripts/startup-check.mjs && node /prisma-cli/node_modules/prisma/build/index.js migrate deploy --schema /app/prisma/schema.prisma && node server.js"]
