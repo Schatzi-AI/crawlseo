@@ -4,6 +4,13 @@
 # The DB host port binding is REMOVED rather than remapped: the app reaches
 # Postgres at db:5432 over the compose network, so publishing it to the host
 # is unnecessary exposure. (Host 5432 and 55432 are both occupied here anyway.)
+#
+# Restart policy is `unless-stopped`, not upstream's `always`: with `always`,
+# every Docker Desktop start (by anyone, for any project) revives these
+# containers even after `docker compose stop`.
 services:
+  app:
+    restart: unless-stopped
   db:
+    restart: unless-stopped
     ports: !reset []
